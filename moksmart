@@ -19,7 +19,9 @@ Downloads/
 ├── report.pdf
 ├── image.png
 ├── notes.txt
-
+* Custom user-defined rules
+* Duplicate file detection
+* File activity logging
 Output Folder:
 
 Downloads/
