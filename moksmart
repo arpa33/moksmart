@@ -15,14 +15,12 @@ A modern Python application that automatically monitors and organizes files in r
 
 Input Folder:
 
-Downloads/
-├── report.pdf
-├── image.png
-├── notes.txt
-* Custom user-defined rules
-* Duplicate file detection
-* File activity logging
-Output Folder:
+
+            shutil.move(
+                file_path,
+                os.path.join(destination,
+                os.path.basename(file_path))
+        
 
 Downloads/
 ├── Documents/
@@ -76,29 +74,7 @@ class SmartOrganizer(FileSystemEventHandler):
                 file_path,
                 os.path.join(destination,
                 os.path.basename(file_path))
-            )
-
-if __name__ == "__main__":
-    path = "./Downloads"
-
-    observer = Observer()
-    observer.schedule(
-        SmartOrganizer(),
-        path,
-        recursive=False
-    )
-
-    observer.start()
-
-    try:
-        while True:
-            pass
-    except KeyboardInterrupt:
-        observer.stop()
-
-    observer.join()
-```
-
+        
 ## Future Improvements
 
 * AI document classification
