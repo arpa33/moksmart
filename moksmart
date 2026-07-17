@@ -60,6 +60,7 @@ class SmartOrganizer(FileSystemEventHandler):
             '.png': 'Images'
         }
 
+               
         category = categories.get(extension)
 
         if category:
@@ -71,9 +72,6 @@ class SmartOrganizer(FileSystemEventHandler):
             os.makedirs(destination, exist_ok=True)
 
             shutil.move(
-                file_path,
-                os.path.join(destination,
-                os.path.basename(file_path))
         
 ## Future Improvements
 
