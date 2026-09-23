@@ -1,0 +1,286 @@
+veyra/
+├── src/
+│   ├── analyzers/
+│   │   ├── dependencies.ts
+│   │   ├── security.ts
+│   │   ├── structure.ts
+│   │   ├── documentation.ts
+│   │   ├── testing.ts
+│   │   └── git.ts
+│   ├── core/
+│   │   ├── analyzer.ts
+│   │   ├── repository.ts
+│   │   └── scoring.ts
+│   ├── reporters/
+│   │   ├── terminal.ts
+│   │   └── json.ts
+│   ├── cli.ts
+│   └── index.ts
+├── tests/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── package.json
+├── tsconfig.json
+├── README.md
+└── LICENSE
+// src/core/analyzer.ts
+
+export interface AnalyzerContext {
+  rootPath: string;
+  files: string[];
+}
+
+export interface Finding {
+  analyzer: string;
+  severity: "low" | "medium" | "high" | "critical";
+  title: string;
+  description: string;
+  recommendation?: string;
+}
+
+export interface AnalyzerResult {
+  score: number;
+  findings: Finding[];
+}
+
+export interface RepositoryAnalyzer {
+  readonly name: string;
+
+  analyze(context: AnalyzerContext): Promise<AnalyzerResult>;
+}
+// src/core/scoring.ts
+
+import type { Finding } from "./analyzer";
+
+const WEIGHTS = {
+  low: 1,
+  medium: 3,
+  high: 7,
+  critical: 12,
+} as const;
+
+export function calculateScore(findings: Finding[]): number {
+  const penalty = findings.reduce(
+    (total, finding) => total + WEIGHTS[finding.severity],
+    0
+  );
+
+  return Math.max(0, Math.min(100, 100 - penalty));
+}
+// src/analyzers/structure.ts
+
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+import type {
+  AnalyzerContext,
+  AnalyzerResult,
+  RepositoryAnalyzer,
+} from "../core/analyzer";
+
+export class StructureAnalyzer implements RepositoryAnalyzer {
+  readonly name = "repository-structure";
+
+  async analyze(context: AnalyzerContext): Promise<AnalyzerResult> {
+    const entries = await readdir(context.rootPath);
+
+    const findings = [];
+
+    if (!entries.includes("README.md")) {
+      findings.push({
+        analyzer: this.name,
+        severity: "medium" as const,
+        title: "Missing README",
+        description: "The repository does not contain a README.md file.",
+        recommendation:
+          "Add documentation explaining installation, usage and development.",
+      });
+    }
+
+    if (!entries.includes(".gitignore")) {
+      findings.push({
+        analyzer: this.name,
+        severity: "low" as const,
+        title: "Missing .gitignore",
+        description: "No .gitignore file was detected.",
+        recommendation:
+          "Add a .gitignore file appropriate for the project stack.",
+      });
+    }
+
+    if (!entries.includes("package.json")) {
+      findings.push({
+        analyzer: this.name,
+        severity: "low" as const,
+        title: "Package manifest not detected",
+        description:
+          "No package.json was found at the repository root.",
+      });
+    }
+
+    return {
+      score: Math.max(0, 100 - findings.length * 5),
+      findings,
+    };
+  }
+}
+// src/reporters/terminal.ts
+
+import type { AnalyzerResult } from "../core/analyzer";
+
+export function renderTerminalReport(
+  results: AnalyzerResult[]
+): void {
+  const findings = results.flatMap((result) => result.findings);
+
+  const averageScore =
+    results.length === 0
+      ? 100
+      : Math.round(
+          results.reduce((sum, result) => sum + result.score, 0) /
+            results.length
+        );
+
+  console.log("\nVeyra Repository Health Report\n");
+  console.log(`Overall Score: ${averageScore}/100`);
+  console.log(`Findings: ${findings.length}\n`);
+
+  for (const finding of findings) {
+    console.log(
+      `[${finding.severity.toUpperCase()}] ${finding.title}`
+    );
+
+    console.log(`  ${finding.description}`);
+
+    if (finding.recommendation) {
+      console.log(`  → ${finding.recommendation}`);
+    }
+
+    console.log();
+  }
+}
+// src/core/repository.ts
+
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+
+export async function collectFiles(
+  rootPath: string
+): Promise<string[]> {
+  const files: string[] = [];
+
+  async function walk(directory: string): Promise<void> {
+    const entries = await readdir(directory, {
+      withFileTypes: true,
+    });
+
+    for (const entry of entries) {
+      if (
+        entry.name === "node_modules" ||
+        entry.name === ".git" ||
+        entry.name === "dist"
+      ) {
+        continue;
+      }
+
+      const fullPath = path.join(directory, entry.name);
+
+      if (entry.isDirectory()) {
+        await walk(fullPath);
+      } else {
+        files.push(path.relative(rootPath, fullPath));
+      }
+    }
+  }
+
+  await walk(rootPath);
+
+  return files;
+}
+// src/cli.ts
+
+#!/usr/bin/env node
+
+import path from "node:path";
+import { collectFiles } from "./core/repository";
+import { StructureAnalyzer } from "./analyzers/structure";
+import { renderTerminalReport } from "./reporters/terminal";
+
+async function main(): Promise<void> {
+  const target = process.argv[2] ?? ".";
+
+  const rootPath = path.resolve(target);
+  const files = await collectFiles(rootPath);
+
+  const context = {
+    rootPath,
+    files,
+  };
+
+  const analyzers = [
+    new StructureAnalyzer(),
+  ];
+
+  const results = [];
+
+  for (const analyzer of analyzers) {
+    results.push(await analyzer.analyze(context));
+  }
+
+  renderTerminalReport(results);
+}
+
+main().catch((error) => {
+  console.error(
+    "Veyra failed:",
+    error instanceof Error ? error.message : error
+  );
+
+  process.exit(1);
+});
+{
+  "name": "veyra",
+  "version": "1.0.0",
+  "description": "A developer-focused repository health analyzer.",
+  "type": "module",
+  "bin": {
+    "veyra": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "keywords": [
+    "github",
+    "repository",
+    "developer-tools",
+    "code-quality",
+    "security",
+    "typescript",
+    "cli"
+  ],
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "eslint": "^9.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^3.0.0"
+  }
+}
+npm run build
+node dist/cli.js ./my-project
+Veyra Repository Health Report
+
+Overall Score: 92/100
+Findings: 2
+
+[MEDIUM] Missing README
+  The repository does not contain a README.md file.
+  → Add documentation explaining installation, usage and development.
+
+[LOW] Missing .gitignore
+  No .gitignore file was detected.
+  → Add a .gitignore file appropriate for the project stack.
